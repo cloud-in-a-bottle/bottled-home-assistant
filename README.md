@@ -7,8 +7,8 @@ This is the "Home Assistant Container" install type: Home Assistant Core from th
 ## How it works
 
 - **Host networking.** The manifest sets `network_host = true`, so HA shares the Bottle host's network and can discover LAN devices via mDNS and SSDP, reach them by IP, and receive events they push back. The install page will warn that this disables network isolation: HA can reach other apps' loopback ports on the host.
-- **Loopback only.** With host networking HA's port would otherwise be open on the LAN, bypassing the router's owner auth. `entrypoint.sh` makes it bind `127.0.0.1` on the port Bottle allocates (`BOTTLE_LOCAL_PORT`), and trust the router's `X-Forwarded-For` from loopback.
-- **Config.** The HA config dir is the app's permanent data dir. On first start the entrypoint writes a minimal `configuration.yaml`; after that it's yours to edit. The `http:` block comes from `bottle_http.yaml`, which the entrypoint rewrites on every start, so keep the `http: !include bottle_http.yaml` line.
+- **Loopback only.** With host networking any port HA opens would be reachable from the LAN (or internet), bypassing the router's owner auth. HA binds `127.0.0.1` on the port Bottle allocates (`BOTTLE_LOCAL_PORT`) and trusts the router's `X-Forwarded-For` from loopback. As a backstop, any TCP listener HA or an integration tries to open on another address is refused, and the bundled go2rtc (camera streaming) is pinned to loopback. A Bottle-level host firewall would be the sturdier fix; this only covers HA's own processes.
+- **Config.** The HA config dir is the app's permanent data dir. On first start the entrypoint writes a minimal `configuration.yaml`; after that it's yours to edit. HA's HTTP settings (bind address, port, proxy trust) are managed by the entrypoint and reset on every start, so changes made to them in HA's UI won't stick.
 - **No s6.** The image's s6-overlay init is bypassed. Bottle supervises the container and HA is the only process.
 
 Access is behind Bottle's owner login, and HA asks for its own login on top of that. Onboarding (creating the HA user) happens on first visit.
@@ -28,6 +28,8 @@ Local devices are only reachable if the Bottle host is on the same LAN as them:
 - **USB Zigbee/Z-Wave sticks** aren't wired up. Bottle does allow `/dev/ttyUSB*` and `/dev/ttyACM*` in `devices`, but rootless podman also needs the host user to have access to the device. That's untested. A network-attached coordinator, or Zigbee2MQTT/Z-Wave JS elsewhere, avoids the problem.
 - **Companion mobile app and webhooks** can't get past Bottle's owner login, since `public_paths` is empty. Making HA's paths public would fix that, relying on HA's own auth, but it exposes HA to the internet.
 - HA's zeroconf advertises itself on the LAN (`_home-assistant._tcp`), but it only listens on loopback, so LAN clients that find it can't connect.
+- **Integrations that need LAN devices to connect in** (UPnP/DLNA and Sonos push events, HomeKit Bridge, Emulated Hue, LAN webhooks) lose those features, since HA can't listen on the LAN.
+- **UDP is not restricted.** mDNS (5353) and SSDP (1900) listen on all interfaces for discovery. On a host with a public IP, those are reachable from the internet.
 
 ## Updating Home Assistant
 
